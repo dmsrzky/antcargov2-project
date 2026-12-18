@@ -1,0 +1,523 @@
+// ANT Cargo — skema database (PostgreSQL / Supabase)
+//
+// Prinsip yang dipakai di seluruh file ini:
+// - ID selalu dibuat DATABASE (autoincrement), bukan browser. Dua orang input
+//   barengan tidak akan bentrok.
+// - Uang disimpan sebagai Int (rupiah bulat). Berat sebagai Float (kg).
+//   Tanggal sebagai DateTime. Jadi laporan bisa SUM & filter tanggal langsung.
+// - Relasi pakai foreign key. Nama wilayah/customer TIDAK disalin ke tabel lain
+//   (kecuali snapshot di AWB, lihat catatan di model Awb).
+// - Master data tidak dihapus kalau sudah dipakai — dinonaktifkan (aktif=false).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Pengguna & akses ─────────────────────────
+
+enum Role {
+  ADMIN
+  OPERATOR
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique
+  nama         String
+  passwordHash String
+  role         Role      @default(OPERATOR)
+  cabang       String?
+  aktif        Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  awbDibuat       Awb[]      @relation("AwbCreatedBy")
+  manifestDibuat  Manifest[] @relation("ManifestCreatedBy")
+  paymentDibuat   Payment[]  @relation("PaymentCreatedBy")
+  paymentDibatal  Payment[]  @relation("PaymentCanceledBy")
+
+  @@map("users")
+}
+
+/// Penomoran otomatis (AWB, manifest, payment). Satu baris per prefix+tanggal,
+/// dinaikkan secara atomik di dalam transaksi.
+model Counter {
+  key   String @id
+  value Int    @default(0)
+
+  @@map("counters")
+}
+
+// ───────────────────────── Wilayah ─────────────────────────
+
+model GroupArea {
+  id        Int        @id @default(autoincrement())
+  nama      String
+  aktif     Boolean    @default(true)
+  provinsi  Provinsi[]
+
+  @@map("group_area")
+}
+
+model Provinsi {
+  id          Int         @id @default(autoincrement())
+  kode        String?
+  nama        String
+  groupAreaId Int?
+  groupArea   GroupArea?  @relation(fields: [groupAreaId], references: [id])
+  aktif       Boolean     @default(true)
+  kabupaten   Kabupaten[]
+  consignee   Consignee[]
+
+  @@index([nama])
+  @@map("provinsi")
+}
+
+model Kabupaten {
+  id          Int         @id @default(autoincrement())
+  kode        String?
+  nama        String
+  /// "Kabupaten" atau "Kota"
+  jenis       String      @default("Kota")
+  provinsiId  Int
+  provinsi    Provinsi    @relation(fields: [provinsiId], references: [id])
+  branchGroup String?
+  aktif       Boolean     @default(true)
+  kecamatan   Kecamatan[]
+
+  customer      Customer[]
+  consignee     Consignee[]
+  tarifAsal     CustomerPrice[] @relation("TarifAsal")
+  tarifTujuan   CustomerPrice[] @relation("TarifTujuan")
+  awbAsal       Awb[]           @relation("AwbAsal")
+  awbTujuan     Awb[]           @relation("AwbTujuan")
+  manifestAsal  Manifest[]      @relation("ManifestAsal")
+  manifestTujuan Manifest[]     @relation("ManifestTujuan")
+
+  @@index([nama])
+  @@index([provinsiId])
+  @@map("kabupaten")
+}
+
+model Kecamatan {
+  id          Int         @id @default(autoincrement())
+  kode        String?
+  nama        String
+  kabupatenId Int
+  kabupaten   Kabupaten   @relation(fields: [kabupatenId], references: [id])
+  aktif       Boolean     @default(true)
+  kelurahan   Kelurahan[]
+  customer    Customer[]
+  consignee   Consignee[]
+
+  @@index([nama])
+  @@index([kabupatenId])
+  @@map("kecamatan")
+}
+
+model Kelurahan {
+  id          Int        @id @default(autoincrement())
+  kode        String?
+  nama        String
+  kecamatanId Int
+  kecamatan   Kecamatan  @relation(fields: [kecamatanId], references: [id])
+  aktif       Boolean    @default(true)
+  kodePos     KodePos[]
+  customer    Customer[]
+  consignee   Consignee[]
+
+  @@index([nama])
+  @@index([kecamatanId])
+  @@map("kelurahan")
+}
+
+model KodePos {
+  id          Int       @id @default(autoincrement())
+  kode        String
+  kelurahanId Int
+  kelurahan   Kelurahan @relation(fields: [kelurahanId], references: [id])
+  aktif       Boolean   @default(true)
+
+  @@index([kode])
+  @@index([kelurahanId])
+  @@map("kode_pos")
+}
+
+// ───────────────────────── Layanan ─────────────────────────
+
+model Moda {
+  id       Int     @id @default(autoincrement())
+  nama     String
+  /// Pembagi berat volume: (P x L x T cm) / pembagi = kg volume. Contoh 4000 (darat), 6000 (udara).
+  pembagi  Int     @default(4000)
+  aktif    Boolean @default(true)
+
+  layanan  Layanan[]
+  tarif    CustomerPrice[]
+  awb      Awb[]
+  manifest Manifest[]
+
+  @@map("moda")
+}
+
+/// Service Delivery (Reguler, Express, ...)
+model Layanan {
+  id     Int     @id @default(autoincrement())
+  nama   String
+  modaId Int?
+  moda   Moda?   @relation(fields: [modaId], references: [id])
+  aktif  Boolean @default(true)
+
+  tarif  CustomerPrice[]
+  awb    Awb[]
+
+  @@map("layanan")
+}
+
+/// Content Delivery (DOC / PAC)
+model JenisKiriman {
+  id    Int     @id @default(autoincrement())
+  nama  String
+  aktif Boolean @default(true)
+  awb   Awb[]
+
+  @@map("jenis_kiriman")
+}
+
+model BillingType {
+  id       Int        @id @default(autoincrement())
+  nama     String
+  aktif    Boolean    @default(true)
+  customer Customer[]
+
+  @@map("billing_type")
+}
+
+// ───────────────────────── SDM & armada ─────────────────────────
+
+enum StaffRole {
+  MARKETING
+  DRIVER
+  COURIER
+}
+
+model Staff {
+  id     Int       @id @default(autoincrement())
+  role   StaffRole
+  nama   String
+  ktp    String?
+  telp   String?
+  cabang String?
+  aktif  Boolean   @default(true)
+
+  customer Customer[]
+  manifest Manifest[]
+
+  @@index([role])
+  @@map("staff")
+}
+
+model VehicleType {
+  id      Int       @id @default(autoincrement())
+  nama    String
+  aktif   Boolean   @default(true)
+  vehicle Vehicle[]
+
+  @@map("vehicle_type")
+}
+
+model Vehicle {
+  id            Int          @id @default(autoincrement())
+  nopol         String       @unique
+  nama          String
+  vehicleTypeId Int?
+  vehicleType   VehicleType? @relation(fields: [vehicleTypeId], references: [id])
+  cabang        String?
+  aktif         Boolean      @default(true)
+  manifest      Manifest[]
+
+  @@map("vehicle")
+}
+
+// ───────────────────────── Customer ─────────────────────────
+
+model Customer {
+  id            Int          @id @default(autoincrement())
+  nama          String
+  alamat1       String?
+  alamat2       String?
+  kabupatenId   Int?
+  kabupaten     Kabupaten?   @relation(fields: [kabupatenId], references: [id])
+  kecamatanId   Int?
+  kecamatan     Kecamatan?   @relation(fields: [kecamatanId], references: [id])
+  kelurahanId   Int?
+  kelurahan     Kelurahan?   @relation(fields: [kelurahanId], references: [id])
+  kodePos       String?
+  telp          String?
+  fax           String?
+  contactPerson String?
+  email         String?
+  marketingId   Int?
+  marketing     Staff?       @relation(fields: [marketingId], references: [id])
+  cabang        String?
+  /// Termin pembayaran (hari)
+  termHari      Int?
+  pod           String?
+  billingTypeId Int?
+  billingType   BillingType? @relation(fields: [billingTypeId], references: [id])
+  waNotif       Boolean      @default(false)
+  aktif         Boolean      @default(true)
+  npwp          String?
+  npwpNama      String?
+  npwpAlamat    String?
+  npwpKota      String?
+  npwpKodePos   String?
+  bankNama      String?
+  bankCabang    String?
+  bankAktif     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+
+  consignee Consignee[]
+  tarif     CustomerPrice[]
+  awb       Awb[]
+  payment   Payment[]
+
+  @@index([nama])
+  @@map("customer")
+}
+
+model Consignee {
+  id          Int        @id @default(autoincrement())
+  nama        String
+  alamat1     String?
+  alamat2     String?
+  provinsiId  Int?
+  provinsi    Provinsi?  @relation(fields: [provinsiId], references: [id])
+  kabupatenId Int?
+  kabupaten   Kabupaten? @relation(fields: [kabupatenId], references: [id])
+  kecamatanId Int?
+  kecamatan   Kecamatan? @relation(fields: [kecamatanId], references: [id])
+  kelurahanId Int?
+  kelurahan   Kelurahan? @relation(fields: [kelurahanId], references: [id])
+  kodePos     String?
+  telp        String?
+  fax         String?
+  pic         String?
+  email       String?
+  customerId  Int?
+  customer    Customer?  @relation(fields: [customerId], references: [id])
+  cabang      String?
+  aktif       Boolean    @default(true)
+  awb         Awb[]
+
+  @@index([nama])
+  @@index([customerId])
+  @@map("consignee")
+}
+
+/// Tarif per customer per rute (asal → tujuan kabupaten) per layanan + moda.
+model CustomerPrice {
+  id         Int       @id @default(autoincrement())
+  customerId Int
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  layananId  Int
+  layanan    Layanan   @relation(fields: [layananId], references: [id])
+  modaId     Int
+  moda       Moda      @relation(fields: [modaId], references: [id])
+  asalId     Int
+  asal       Kabupaten @relation("TarifAsal", fields: [asalId], references: [id])
+  tujuanId   Int
+  tujuan     Kabupaten @relation("TarifTujuan", fields: [tujuanId], references: [id])
+  minKg      Float     @default(0)
+  hargaPerKg Int
+  leadTime   String?
+
+  @@unique([customerId, layananId, modaId, asalId, tujuanId])
+  @@map("customer_price")
+}
+
+// ───────────────────────── Transaksi ─────────────────────────
+
+enum MetodeBayar {
+  CASH
+  TUNAI_TRANSFER
+  KREDIT
+  COD
+}
+
+enum AwbStatus {
+  /// Resi dibuat di counter, barang ada di gudang asal
+  ENTRY
+  /// Sudah dimasukkan ke manifest, belum berangkat
+  MANIFEST
+  BERANGKAT
+  /// Tiba di gudang tujuan
+  TIBA
+  /// Diterima penerima (POD)
+  TERKIRIM
+  BATAL
+}
+
+/// Resi / Air Waybill.
+/// Data pengirim & penerima DISALIN (snapshot) ke sini saat resi dibuat,
+/// karena resi adalah dokumen: kalau alamat customer berubah bulan depan,
+/// resi lama harus tetap menampilkan alamat waktu barang dikirim.
+model Awb {
+  id             Int          @id @default(autoincrement())
+  noAwb          String       @unique
+  noDo           String?
+  tanggal        DateTime
+  status         AwbStatus    @default(ENTRY)
+  metodeBayar    MetodeBayar
+
+  asalId         Int
+  asal           Kabupaten    @relation("AwbAsal", fields: [asalId], references: [id])
+  tujuanId       Int
+  tujuan         Kabupaten    @relation("AwbTujuan", fields: [tujuanId], references: [id])
+  layananId      Int?
+  layanan        Layanan?     @relation(fields: [layananId], references: [id])
+  modaId         Int?
+  moda           Moda?        @relation(fields: [modaId], references: [id])
+  jenisKirimanId Int?
+  jenisKiriman   JenisKiriman? @relation(fields: [jenisKirimanId], references: [id])
+  isiBarang      String?
+  keterangan     String?
+
+  customerId     Int?
+  customer       Customer?    @relation(fields: [customerId], references: [id])
+  pengirimNama   String
+  pengirimAlamat String?
+  pengirimTelp   String?
+
+  consigneeId    Int?
+  consignee      Consignee?   @relation(fields: [consigneeId], references: [id])
+  penerimaNama   String
+  penerimaAlamat String?
+  penerimaTelp   String?
+  penerimaPic    String?
+
+  koli           Int          @default(1)
+  /// [{p,l,t}] cm per koli, opsional
+  dimensi        Json?
+  beratAktual    Float        @default(0)
+  beratVolume    Float        @default(0)
+  /// max(beratAktual, beratVolume, minKg tarif) — dasar hitung biaya kirim
+  beratTagih     Float        @default(0)
+
+  hargaPerKg     Int          @default(0)
+  biayaKirim     Int          @default(0)
+  biayaHandling  Int          @default(0)
+  biayaPacking   Int          @default(0)
+  biayaAsuransi  Int          @default(0)
+  biayaLain      Int          @default(0)
+  diskonPersen   Float        @default(0)
+  ppnPersen      Float        @default(0)
+  grandTotal     Int          @default(0)
+  hargaManual    Boolean      @default(false)
+
+  manifestId     Int?
+  manifest       Manifest?    @relation(fields: [manifestId], references: [id])
+
+  diterimaOleh   String?
+  diterimaAt     DateTime?
+  batalAlasan    String?
+
+  createdById    Int
+  createdBy      User         @relation("AwbCreatedBy", fields: [createdById], references: [id])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  paymentItems   PaymentItem[]
+
+  @@index([tanggal])
+  @@index([status])
+  @@index([customerId])
+  @@index([manifestId])
+  @@map("awb")
+}
+
+enum ManifestStatus {
+  DISIAPKAN
+  BERANGKAT
+  TIBA
+}
+
+model Manifest {
+  id          Int            @id @default(autoincrement())
+  noManifest  String         @unique
+  tanggal     DateTime
+  status      ManifestStatus @default(DISIAPKAN)
+  asalId      Int
+  asal        Kabupaten      @relation("ManifestAsal", fields: [asalId], references: [id])
+  tujuanId    Int
+  tujuan      Kabupaten      @relation("ManifestTujuan", fields: [tujuanId], references: [id])
+  modaId      Int?
+  moda        Moda?          @relation(fields: [modaId], references: [id])
+  vehicleId   Int?
+  vehicle     Vehicle?       @relation(fields: [vehicleId], references: [id])
+  driverId    Int?
+  driver      Staff?         @relation(fields: [driverId], references: [id])
+  keterangan  String?
+  berangkatAt DateTime?
+  tibaAt      DateTime?
+  createdById Int
+  createdBy   User           @relation("ManifestCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime       @default(now())
+  awb         Awb[]
+
+  @@index([tanggal])
+  @@map("manifest")
+}
+
+enum PaymentStatus {
+  AKTIF
+  BATAL
+}
+
+/// Satu pembayaran bisa melunasi beberapa AWB sekaligus (mis. customer kredit
+/// bayar tagihan sebulan). Payment yang dibatalkan TIDAK dihapus — statusnya
+/// jadi BATAL dan muncul di "List Batal Payment", supaya ada jejaknya.
+model Payment {
+  id          Int           @id @default(autoincrement())
+  noPayment   String        @unique
+  tanggal     DateTime
+  metode      MetodeBayar
+  customerId  Int?
+  customer    Customer?     @relation(fields: [customerId], references: [id])
+  jumlah      Int
+  bankNama    String?
+  noReferensi String?
+  keterangan  String?
+  status      PaymentStatus @default(AKTIF)
+  batalAlasan String?
+  batalAt     DateTime?
+  batalById   Int?
+  batalBy     User?         @relation("PaymentCanceledBy", fields: [batalById], references: [id])
+  createdById Int
+  createdBy   User          @relation("PaymentCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+  items       PaymentItem[]
+
+  @@index([tanggal])
+  @@index([status])
+  @@map("payment")
+}
+
+model PaymentItem {
+  id        Int     @id @default(autoincrement())
+  paymentId Int
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  awbId     Int
+  awb       Awb     @relation(fields: [awbId], references: [id])
+  jumlah    Int
+
+  @@unique([paymentId, awbId])
+  @@index([awbId])
+  @@map("payment_item")
+}

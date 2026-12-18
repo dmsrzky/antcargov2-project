@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+/*
+ * Token desain ANT Cargo — diturunkan dari logo:
+ *   kuning ANT (teks "ANT"), hitam (outline & "CARGO"), coklat kardus (kubus semut).
+ * Ganti warna di sini saja; komponen memakai nama token, bukan hex.
+ */
+@theme {
+  --color-ant: #f5c200;          /* kuning logo — tombol utama, aksen */
+  --color-ant-soft: #fff4c2;     /* latar lembut kuning */
+  --color-ant-deep: #8a6a00;     /* kuning gelap untuk TEKS di atas putih (kuning murni tidak terbaca) */
+  --color-kraft: #c9a35b;        /* coklat kardus kubus semut */
+  --color-kraft-soft: #f3ead8;
+  --color-asphalt: #16161a;      /* sidebar & teks utama */
+  --color-asphalt-2: #232329;
+  --color-asphalt-3: #303038;
+
+  --color-page: #f2f2ef;         /* latar halaman (abu beton) */
+  --color-surface: #ffffff;
+  --color-surface-2: #f8f8f6;
+  --color-line: #e4e4df;
+  --color-line-strong: #cfcfc8;
+
+  --color-ink: #16161a;
+  --color-ink-2: #4a4a52;
+  --color-ink-3: #85858c;
+
+  --color-go: #1e9e6a;           /* terkirim / lunas */
+  --color-go-soft: #e2f5ec;
+  --color-move: #2f6feb;         /* dalam perjalanan */
+  --color-move-soft: #e5edfd;
+  --color-stop: #d64545;         /* batal / gagal */
+  --color-stop-soft: #fbe7e7;
+  --color-wait: #b7791f;         /* entry / menunggu */
+  --color-wait-soft: #fdf1dc;
+
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Plus Jakarta Sans Variable", ui-sans-serif, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --radius-card: 14px;
+
+  --animate-rise: rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-toast: toast-in 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(12px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Garis lantai gudang (hazard tape) — elemen khas ANT Cargo. Dipakai HEMAT:
+   indikator menu aktif, tepi atas header halaman, panel login. */
+.tape {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-ant) 0 8px,
+    var(--color-asphalt) 8px 16px
+  );
+}
+.tape-soft {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(245, 194, 0, 0.16) 0 10px,
+    transparent 10px 20px
+  );
+}
+
+/* Sobekan resi: garis putus-putus dengan lubang setengah lingkaran di kedua ujung */
+.perforation {
+  position: relative;
+  border-top: 1.5px dashed var(--color-line-strong);
+}
+.perforation::before,
+.perforation::after {
+  content: "";
+  position: absolute;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--color-page);
+}
+.perforation::before { left: -27px; }
+.perforation::after { right: -27px; }
+
+/* Nomor resi ala label pengiriman */
+.awb-no {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ant);
+  outline-offset: 2px;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
