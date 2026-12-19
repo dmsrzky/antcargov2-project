@@ -80,6 +80,11 @@ jalankan `npx prisma db push` dari laptop (pakai `.env` yang mengarah ke DB
 produksi) **sebelum** push kode.
 
 ## Catatan penting
+- **Region server = Singapore.** `vercel.json` mengunci fungsi Vercel di `sin1`,
+  dekat dengan database Supabase (Singapore). Tanpa ini Vercel memakai
+  Washington (iad1) dan setiap query harus menyeberang ke Singapura bolak-balik
+  — pindah menu jadi terasa 1–3 detik. Kalau suatu saat pindah region
+  Supabase, ubah `vercel.json` juga.
 - **Seed menghapus semua data.** Ada pengaman (menolak kalau AWB > 500 baris),
   tapi tetap: jangan jalankan seed setelah data asli masuk.
 - **Supabase gratis di-pause setelah 1 minggu tanpa aktivitas.** Untuk dipakai

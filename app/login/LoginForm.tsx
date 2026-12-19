@@ -14,6 +14,7 @@ export default function LoginForm({ next }: { next?: string }) {
         <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">Username</span>
         <input
           name="username"
+          aria-label="Username"
           autoComplete="username"
           autoCapitalize="none"
           required
@@ -25,6 +26,7 @@ export default function LoginForm({ next }: { next?: string }) {
         <div className="relative">
           <input
             name="password"
+            aria-label="Password"
             type={show ? "text" : "password"}
             autoComplete="current-password"
             required
