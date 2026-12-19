@@ -15,7 +15,10 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 function createClient() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL belum diisi");
-  const adapter = new PrismaPg({ connectionString, max: 5 });
+  // Vercel menjalankan banyak instance sekaligus; tiap instance punya pool
+  // sendiri. Pool kecil + pooler TRANSACTION Supabase (port 6543) supaya
+  // total koneksi tidak menabrak batas Supabase.
+  const adapter = new PrismaPg({ connectionString, max: 3 });
   return new PrismaClient({
     adapter,
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],

@@ -12,6 +12,9 @@ import { NAV, type NavGroup } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/login/actions";
 
+// Menu sidebar TIDAK di-prefetch: ada ±40 link, dan prefetch tiap link =
+// satu request server + query cek login. Itu yang sempat menghabiskan batas
+// koneksi database. Kerangka loading tetap muncul saat menu diklik.
 const ICONS: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
   dashboard: LayoutDashboard, module: Boxes, payment: CreditCard, report: BarChart3,
   master: Database, office: Building2, settings: SlidersHorizontal, website: Globe,
@@ -63,6 +66,7 @@ export default function Sidebar({ user }: { user: { nama: string; role: string; 
               <Link
                 key={g.label}
                 href={g.href}
+                prefetch={false}
                 className={cn(
                   "relative flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-semibold transition",
                   active ? "bg-white/[0.08] text-white" : "text-white/65 hover:bg-white/[0.04] hover:text-white",
@@ -102,6 +106,7 @@ export default function Sidebar({ user }: { user: { nama: string; role: string; 
                           <Link
                             key={i.href}
                             href={i.href}
+                            prefetch={false}
                             className={cn(
                               "relative flex h-8 items-center justify-between rounded-md px-2 text-[13px] transition",
                               a ? "bg-ant font-semibold text-asphalt" : "text-white/60 hover:bg-white/[0.05] hover:text-white",
